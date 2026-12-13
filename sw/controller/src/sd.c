@@ -5,7 +5,11 @@
 
 
 #define SD_INIT_BUFFER_ADDRESS          (0x05002A00UL)
+#define SD_FAT_BUFFER_ADDRESS           (SD_INIT_BUFFER_ADDRESS)
 #define BYTE_SWAP_ADDRESS_END           (0x05000000UL)
+
+#define FAT_SECTOR_INVALID              (0xFFFFFFFFUL)
+#define FAT32_ENTRY_MASK                (0x0FFFFFFFUL)
 
 #define CMD6_ARG_CHECK_HS               (0x00FFFFF1UL)
 #define CMD6_ARG_SWITCH_HS              (0x80FFFFF1UL)
@@ -626,6 +630,142 @@ sd_error_t sd_optimize_sectors (uint32_t address, uint32_t *sector_table, uint32
     }
 
     return SD_OK;
+}
+
+
+static sd_error_t sd_fat_next_cluster (
+    sd_file_info_t *info,
+    uint32_t cluster,
+    uint32_t *cached_sector,
+    uint8_t *buffer,
+    uint32_t *next
+) {
+    uint32_t entry_size = (info->fat_type == SD_FAT_TYPE_FAT16) ? 2 : 4;
+    uint32_t offset = (cluster * entry_size);
+    uint32_t sector = info->fat_sector + (offset / SD_SECTOR_SIZE);
+
+    if (sector != *cached_sector) {
+        // FAT buffer is above BYTE_SWAP_ADDRESS_END, so the FAT is never byte swapped
+        sd_error_t error = sd_read_sectors(SD_FAT_BUFFER_ADDRESS, sector, 1);
+        if (error != SD_OK) {
+            *cached_sector = FAT_SECTOR_INVALID;
+            return error;
+        }
+        fpga_mem_read(SD_FAT_BUFFER_ADDRESS, SD_SECTOR_SIZE, buffer);
+        *cached_sector = sector;
+    }
+
+    uint8_t *entry = &buffer[offset % SD_SECTOR_SIZE];
+    uint32_t value = (entry[0] | (entry[1] << 8));
+    if (entry_size == 4) {
+        value |= ((entry[2] << 16) | ((uint32_t) (entry[3]) << 24));
+        if (info->fat_type == SD_FAT_TYPE_FAT32) {
+            value &= FAT32_ENTRY_MASK;
+        }
+    }
+
+    *next = value;
+
+    return SD_OK;
+}
+
+static void sd_file_report_progress (sd_file_info_t *info, uint32_t sectors_done) {
+    if (info->progress_address == SD_FILE_NO_PROGRESS) {
+        return;
+    }
+    uint32_t bytes = (sectors_done * SD_SECTOR_SIZE);
+    if (bytes > info->size) {
+        bytes = info->size;
+    }
+    uint32_t value = SWAP32(bytes);   // Big-endian, as the N64 reads it
+    fpga_mem_write(info->progress_address, sizeof(value), (uint8_t *) (&value));
+}
+
+sd_error_t sd_read_file (sd_file_info_t *info, uint32_t *fragments) {
+    uint8_t fat_buffer[SD_SECTOR_SIZE] __attribute__((aligned(4)));
+    uint32_t cached_sector = FAT_SECTOR_INVALID;
+
+    *fragments = 0;
+
+    if (!p.card_initialized) {
+        return SD_ERROR_NOT_INITIALIZED;
+    }
+
+    if (
+        (info->sectors == 0) ||
+        (info->cluster_sectors == 0) ||
+        (info->cluster_limit < 3) ||
+        ((info->fat_type != SD_FAT_TYPE_FAT16) &&
+         (info->fat_type != SD_FAT_TYPE_FAT32) &&
+         (info->fat_type != SD_FAT_TYPE_EXFAT))
+    ) {
+        return SD_ERROR_INVALID_ARGUMENT;
+    }
+
+    sd_file_report_progress(info, 0);
+
+    uint32_t address = info->address;
+    uint32_t sectors_left = info->sectors;
+    uint32_t cluster = info->start_cluster;
+
+    // Every pass reads one fragment, a run of consecutive clusters.
+    // Loop is bounded by sectors_left, so a looping or corrupted chain can't hang or overflow the destination.
+    while (true) {
+        if ((cluster < 2) || (cluster >= info->cluster_limit)) {
+            return SD_ERROR_FAT_CHAIN;
+        }
+
+        uint32_t run_sector = info->data_sector + ((cluster - 2) * info->cluster_sectors);
+        uint32_t run_sectors = info->cluster_sectors;
+        uint32_t next = cluster;
+
+        while (run_sectors < sectors_left) {
+            if (info->contiguous) {
+                next = (cluster + 1);
+            } else {
+                sd_error_t error = sd_fat_next_cluster(info, cluster, &cached_sector, fat_buffer, &next);
+                if (error != SD_OK) {
+                    return error;
+                }
+            }
+            if (next != (cluster + 1)) {
+                break;
+            }
+            if (next >= info->cluster_limit) {
+                return SD_ERROR_FAT_CHAIN;
+            }
+            cluster = next;
+            run_sectors += info->cluster_sectors;
+        }
+
+        if (run_sectors > sectors_left) {
+            run_sectors = sectors_left;
+        }
+
+        // Read the fragment in pieces of one SD multi-block read, reporting progress after each
+        for (uint32_t done = 0; done < run_sectors; ) {
+            uint32_t count = run_sectors - done;
+            if (count > DAT_BLOCK_MAX_COUNT) {
+                count = DAT_BLOCK_MAX_COUNT;
+            }
+            sd_error_t error = sd_read_sectors(address, run_sector + done, count);
+            if (error != SD_OK) {
+                return error;
+            }
+            address += (count * SD_SECTOR_SIZE);
+            done += count;
+            sd_file_report_progress(info, info->sectors - sectors_left + done);
+        }
+
+        *fragments += 1;
+        sectors_left -= run_sectors;
+
+        if (sectors_left == 0) {
+            return SD_OK;
+        }
+
+        cluster = next;
+    }
 }
 
 

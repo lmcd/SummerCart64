@@ -17,6 +17,12 @@
 #define DATA_BUFFER_ADDRESS     (0x05000000)
 #define DATA_BUFFER_SIZE        (8192)
 
+#define SD_FILE_DESCRIPTOR_WORDS            (8)
+#define SD_FILE_PROGRESS_OFFSET             (SD_FILE_DESCRIPTOR_WORDS * 4)
+#define SD_FILE_PROGRESS_SIZE               (4)
+#define SD_FILE_FLAGS_FAT_TYPE_MASK         (0xFF)
+#define SD_FILE_FLAGS_CONTIGUOUS            (1 << 8)
+
 
 typedef enum {
     CMD_ID_IDENTIFIER_GET = 'v',
@@ -35,6 +41,7 @@ typedef enum {
     CMD_ID_SD_SECTOR_SET = 'I',
     CMD_ID_SD_READ = 's',
     CMD_ID_SD_WRITE = 'S',
+    CMD_ID_SD_READ_FILE = 'f',
     CMD_ID_DISK_MAPPING_SET = 'D',
     CMD_ID_WRITEBACK_PENDING = 'w',
     CMD_ID_WRITEBACK_SD_INFO = 'W',
@@ -752,6 +759,48 @@ void cfg_process (void) {
                 return cfg_cmd_reply_error(ERROR_TYPE_SD_CARD, error);
             }
             p.sd_card_sector += p.data[1];
+            break;
+        }
+
+        case CMD_ID_SD_READ_FILE: {
+            uint32_t descriptor[SD_FILE_DESCRIPTOR_WORDS];
+            if (cfg_translate_address(&p.data[0], (sizeof(descriptor) + SD_FILE_PROGRESS_SIZE), (SDRAM | BRAM))) {
+                return cfg_cmd_reply_error(ERROR_TYPE_SD_CARD, SD_ERROR_INVALID_ADDRESS);
+            }
+            fpga_mem_read(p.data[0], sizeof(descriptor), (uint8_t *) (descriptor));
+            for (int i = 0; i < SD_FILE_DESCRIPTOR_WORDS; i++) {
+                descriptor[i] = SWAP32(descriptor[i]);
+            }
+            uint32_t size = descriptor[1];
+            if ((size == 0) || (size > 0x04000000)) {
+                return cfg_cmd_reply_error(ERROR_TYPE_SD_CARD, SD_ERROR_INVALID_ARGUMENT);
+            }
+            sd_file_info_t info = {
+                .address = descriptor[0],
+                .sectors = ((size + (SD_SECTOR_SIZE - 1)) / SD_SECTOR_SIZE),
+                .start_cluster = descriptor[2],
+                .fat_sector = descriptor[3],
+                .data_sector = descriptor[4],
+                .cluster_limit = descriptor[5],
+                .cluster_sectors = descriptor[6],
+                .fat_type = (sd_fat_type_t) (descriptor[7] & SD_FILE_FLAGS_FAT_TYPE_MASK),
+                .contiguous = ((descriptor[7] & SD_FILE_FLAGS_CONTIGUOUS) != 0),
+                .size = size,
+                .progress_address = (p.data[0] + SD_FILE_PROGRESS_OFFSET),
+            };
+            if (cfg_translate_address(&info.address, (info.sectors * SD_SECTOR_SIZE), (SDRAM | BRAM))) {
+                return cfg_cmd_reply_error(ERROR_TYPE_SD_CARD, SD_ERROR_INVALID_ADDRESS);
+            }
+            sd_error_t error = sd_get_lock(SD_LOCK_N64);
+            if (error == SD_OK) {
+                led_activity_on();
+                error = sd_read_file(&info, &p.data[1]);
+                led_activity_off();
+            }
+            if (error != SD_OK) {
+                return cfg_cmd_reply_error(ERROR_TYPE_SD_CARD, error);
+            }
+            p.data[0] = 0;
             break;
         }
 

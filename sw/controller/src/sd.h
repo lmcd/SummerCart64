@@ -8,6 +8,7 @@
 
 #define SD_SECTOR_SIZE      (512)
 #define SD_CARD_INFO_SIZE   (32)
+#define SD_FILE_NO_PROGRESS (0xFFFFFFFFUL)
 
 
 typedef enum {
@@ -42,9 +43,30 @@ typedef enum {
     SD_ERROR_ACMD41_OCR = 28,
     SD_ERROR_ACMD41_TIMEOUT = 29,
     SD_ERROR_LOCKED = 30,
+    SD_ERROR_FAT_CHAIN = 31,
 } sd_error_t;
 
 typedef sd_error_t sd_process_sectors_t (uint32_t address, uint32_t sector, uint32_t count);
+
+typedef enum {
+    SD_FAT_TYPE_FAT16 = 2,
+    SD_FAT_TYPE_FAT32 = 3,
+    SD_FAT_TYPE_EXFAT = 4,
+} sd_fat_type_t;
+
+typedef struct {
+    uint32_t address;           // Destination (internal memory address)
+    uint32_t sectors;           // Number of 512 byte sectors to read
+    uint32_t start_cluster;     // First cluster of the file
+    uint32_t fat_sector;        // Absolute sector of the first FAT
+    uint32_t data_sector;       // Absolute sector of cluster 2
+    uint32_t cluster_limit;     // Number of FAT entries (cluster count + 2)
+    uint32_t cluster_sectors;   // Sectors per cluster
+    sd_fat_type_t fat_type;
+    bool contiguous;            // exFAT NoFatChain: clusters are contiguous, FAT is not used
+    uint32_t size;              // File size in bytes, caps the reported progress
+    uint32_t progress_address;  // Where bytes loaded so far are written (internal address), or SD_FILE_NO_PROGRESS
+} sd_file_info_t;
 
 typedef enum {
     SD_LOCK_NONE,
@@ -73,6 +95,8 @@ sd_error_t sd_write_sectors (uint32_t address, uint32_t sector, uint32_t count);
 sd_error_t sd_read_sectors (uint32_t address, uint32_t sector, uint32_t count);
 
 sd_error_t sd_optimize_sectors (uint32_t address, uint32_t *sector_table, uint32_t count, sd_process_sectors_t sd_process_sectors);
+
+sd_error_t sd_read_file (sd_file_info_t *info, uint32_t *fragments);
 
 sd_error_t sd_get_lock (sd_lock_t lock);
 sd_error_t sd_try_lock (sd_lock_t lock);
