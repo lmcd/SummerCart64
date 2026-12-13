@@ -14,6 +14,7 @@
   - [`12`: **BUTTON\_STATE**](#12-button_state)
   - [`13`: **BUTTON\_MODE**](#13-button_mode)
   - [`14`: **ROM\_EXTENDED\_ENABLE**](#14-rom_extended_enable)
+  - [`15`: **ROM\_OFFSET**](#15-rom_offset)
 - [Supported persistent setting options](#supported-persistent-setting-options)
   - [`0`: **LED\_ENABLE**](#0-led_enable)
 
@@ -22,7 +23,7 @@
 ## Supported config options
 
 SC64 provides simple flashcart configuration by exposing various options settable by both USB and N64 side.
-All options other than **BOOTLOADER_SWITCH** are preserved on console reset or power cycle (only when powered from USB).
+All options other than **BOOTLOADER_SWITCH** and **ROM_OFFSET** are preserved on console reset or power cycle (only when powered from USB).
 
 | id   | name                    | type    | description                                                             |
 | ---- | ----------------------- | ------- | ----------------------------------------------------------------------- |
@@ -41,6 +42,7 @@ All options other than **BOOTLOADER_SWITCH** are preserved on console reset or p
 | `12` | **BUTTON_STATE**        | *bool*  | Gets button press value                                                 |
 | `13` | **BUTTON_MODE**         | *enum*  | Sets button press behavior                                              |
 | `14` | **ROM_EXTENDED_ENABLE** | *bool*  | Enables access to extended ROM memory located in flash                  |
+| `15` | **ROM_OFFSET**          | *dword* | Shifts base of the ROM section inside SDRAM                             |
 
 ---
 
@@ -236,6 +238,34 @@ type: *bool* | default: `0`
 - `1` - ROM extended PI access is enabled
 
 Use this setting to enable PI access for extended ROM data located inside flash memory.
+
+---
+
+### `15`: **ROM_OFFSET**
+
+type: *dword* | default: `0`
+
+- `0x0000_0000` - ROM section starts at the beginning of SDRAM
+- `0x0010_0000` to `0x03F0_0000` - ROM section is shifted forward inside SDRAM by this many bytes
+
+Use this setting to keep data resident at the start of SDRAM while a ROM is loaded above it.
+A typical use is a menu that stays in SDRAM across console resets: the menu sets this option before
+loading a ROM, so the ROM is written above the menu instead of overwriting it.
+
+Value must be a multiple of 1 MiB and smaller than 64 MiB. Accepted range is limited by hardware
+address decoding, which cannot shift the ROM section by less than 128 kiB.
+
+The offset applies both to PI address decoding and to the `pi_address` argument translation performed
+by commands such as **SD_READ**, **SD_WRITE** and **USB_READ**. A ROM section access that would reach
+past the end of SDRAM is rejected, which limits ROM size to 64 MiB minus this value.
+
+This option is **not** preserved on console reset. The FPGA clears it to `0` when the N64 leaves NMI,
+so an NMI reset always returns the ROM section to the beginning of SDRAM. Combined with **BOOT_MODE**
+value `3` (direct boot), this means a reset boots whatever is resident at SDRAM offset `0`, and the CIC
+emulation parameters set for that image stay valid.
+
+This option is mutually exclusive with **ROM_SHADOW_ENABLE**. The shadow mapping is decoded at a fixed
+PI address and does not follow the offset, so enabling either one while the other is active is rejected.
 
 ---
 

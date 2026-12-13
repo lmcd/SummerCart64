@@ -438,7 +438,8 @@ module mcu_top (
                 REG_CFG_SCR: begin
                     reg_rdata <= {
                         ~button_ff[2],
-                        19'd0,
+                        13'd0,
+                        n64_scb.rom_offset,
                         n64_scb.rom_extended_enabled,
                         n64_scb.eeprom_16k_mode,
                         n64_scb.eeprom_enabled,
@@ -734,6 +735,7 @@ module mcu_top (
 
         if (n64_scb.n64_nmi) begin
             n64_scb.bootloader_enabled <= !bootloader_skip;
+            n64_scb.rom_offset <= 6'd0;
         end
 
         if (flash_scb.erase_done) begin
@@ -767,6 +769,7 @@ module mcu_top (
             n64_scb.rom_write_enabled <= 1'b0;
             bootloader_skip <= 1'b0;
             n64_scb.bootloader_enabled <= 1'b1;
+            n64_scb.rom_offset <= 6'd0;
             flash_scb.erase_pending <= 1'b0;
             dd_bm_ack <= 1'b0;
             n64_scb.rtc_wdata_valid <= 1'b0;
@@ -818,6 +821,7 @@ module mcu_top (
 
                 REG_CFG_SCR: begin
                     {
+                        n64_scb.rom_offset,
                         n64_scb.rom_extended_enabled,
                         n64_scb.eeprom_16k_mode,
                         n64_scb.eeprom_enabled,
@@ -830,7 +834,7 @@ module mcu_top (
                         n64_scb.rom_write_enabled,
                         bootloader_skip,
                         n64_scb.bootloader_enabled
-                    } <= reg_wdata[11:0];
+                    } <= reg_wdata[17:0];
                 end
 
                 REG_CFG_DATA_0: begin

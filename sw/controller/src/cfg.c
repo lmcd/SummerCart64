@@ -42,6 +42,7 @@ typedef enum {
     CMD_ID_FLASH_WAIT_BUSY = 'p',
     CMD_ID_FLASH_ERASE_BLOCK = 'P',
     CMD_ID_DIAGNOSTIC_GET = '%',
+    CMD_ID_CIC_PARAMS_SET = 'B',
 } cmd_id_t;
 
 typedef enum {
@@ -60,6 +61,7 @@ typedef enum {
     CFG_ID_BUTTON_STATE = 12,
     CFG_ID_BUTTON_MODE = 13,
     CFG_ID_ROM_EXTENDED_ENABLE = 14,
+    CFG_ID_ROM_OFFSET = 15,
 } cfg_id_t;
 
 typedef enum {
@@ -184,6 +186,16 @@ static void cfg_change_scr_bits (uint32_t mask, bool value) {
     }
 }
 
+static void cfg_set_scr_field (uint32_t mask, uint32_t bit, uint32_t value) {
+    uint32_t scr = fpga_reg_get(REG_CFG_SCR) & (~mask);
+    fpga_reg_set(REG_CFG_SCR, scr | ((value << bit) & mask));
+}
+
+static uint32_t cfg_get_rom_offset (void) {
+    uint32_t scr = fpga_reg_get(REG_CFG_SCR);
+    return ((scr & CFG_SCR_ROM_OFFSET_MASK) >> CFG_SCR_ROM_OFFSET_BIT) << 20;
+}
+
 static bool cfg_translate_address (uint32_t *address, uint32_t length, translate_type_t type) {
     if (length == 0) {
         return true;
@@ -203,8 +215,10 @@ static bool cfg_translate_address (uint32_t *address, uint32_t length, translate
             }
         }
         if (*address >= 0x10000000 && *address < 0x14000000) {
-            if ((*address + length) <= 0x14000000) {
-                *address = *address - 0x10000000 + 0x00000000;
+            uint32_t rom_offset = cfg_get_rom_offset();
+            if (((*address + length) <= 0x14000000) &&
+                ((*address - 0x10000000 + rom_offset + length) <= 0x04000000)) {
+                *address = *address - 0x10000000 + rom_offset;
                 return false;
             }
         }
@@ -371,6 +385,9 @@ bool cfg_query (uint32_t *args) {
         case CFG_ID_ROM_EXTENDED_ENABLE:
             args[1] = (scr & CFG_SCR_ROM_EXTENDED_ENABLED);
             break;
+        case CFG_ID_ROM_OFFSET:
+            args[1] = ((scr & CFG_SCR_ROM_OFFSET_MASK) >> CFG_SCR_ROM_OFFSET_BIT) << 20;
+            break;
         default:
             return true;
     }
@@ -387,6 +404,9 @@ bool cfg_update (uint32_t *args) {
             cfg_change_scr_bits(CFG_SCR_ROM_WRITE_ENABLED, args[1]);
             break;
         case CFG_ID_ROM_SHADOW_ENABLE:
+            if (args[1] && (fpga_reg_get(REG_CFG_SCR) & CFG_SCR_ROM_OFFSET_MASK)) {
+                return true;
+            }
             cfg_change_scr_bits(CFG_SCR_ROM_SHADOW_ENABLED, args[1]);
             break;
         case CFG_ID_DD_MODE:
@@ -450,6 +470,18 @@ bool cfg_update (uint32_t *args) {
             break;
         case CFG_ID_ROM_EXTENDED_ENABLE:
             cfg_change_scr_bits(CFG_SCR_ROM_EXTENDED_ENABLED, args[1]);
+            break;
+        case CFG_ID_ROM_OFFSET:
+            if (args[1] & 0xFFFFF) {
+                return true;
+            }
+            if (args[1] >= (64 * 1024 * 1024)) {
+                return true;
+            }
+            if (args[1] && (fpga_reg_get(REG_CFG_SCR) & CFG_SCR_ROM_SHADOW_ENABLED)) {
+                return true;
+            }
+            cfg_set_scr_field(CFG_SCR_ROM_OFFSET_MASK, CFG_SCR_ROM_OFFSET_BIT, args[1] >> 20);
             break;
         default:
             return true;
@@ -523,7 +555,8 @@ void cfg_reset_state (void) {
         CFG_SCR_ROM_SHADOW_ENABLED |
         CFG_SCR_DD_ENABLED |
         CFG_SCR_DDIPL_ENABLED |
-        CFG_SCR_ROM_EXTENDED_ENABLED
+        CFG_SCR_ROM_EXTENDED_ENABLED |
+        CFG_SCR_ROM_OFFSET_MASK
     );
     cfg_change_scr_bits(mask, false);
     cfg_set_save_type(SAVE_TYPE_NONE);
@@ -793,6 +826,10 @@ void cfg_process (void) {
             if (cfg_read_diagnostic_data(p.data)) {
                 return cfg_cmd_reply_error(ERROR_TYPE_CFG, CFG_ERROR_INVALID_ID);
             }
+            break;
+
+        case CMD_ID_CIC_PARAMS_SET:
+            cic_set_parameters(p.data);
             break;
 
         default:

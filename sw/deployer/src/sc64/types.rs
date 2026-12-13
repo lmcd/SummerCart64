@@ -18,6 +18,7 @@ pub enum ConfigId {
     ButtonState,
     ButtonMode,
     RomExtendedEnable,
+    RomOffset,
 }
 
 pub enum Config {
@@ -36,6 +37,7 @@ pub enum Config {
     ButtonState(ButtonState),
     ButtonMode(ButtonMode),
     RomExtendedEnable(Switch),
+    RomOffset(RomOffset),
 }
 
 impl From<ConfigId> for u32 {
@@ -56,6 +58,7 @@ impl From<ConfigId> for u32 {
             ConfigId::ButtonState => 12,
             ConfigId::ButtonMode => 13,
             ConfigId::RomExtendedEnable => 14,
+            ConfigId::RomOffset => 15,
         }
     }
 }
@@ -80,6 +83,7 @@ impl TryFrom<(ConfigId, u32)> for Config {
             ConfigId::ButtonState => Self::ButtonState(config.try_into()?),
             ConfigId::ButtonMode => Self::ButtonMode(config.try_into()?),
             ConfigId::RomExtendedEnable => Self::RomExtendedEnable(config.try_into()?),
+            ConfigId::RomOffset => Self::RomOffset(config.try_into()?),
         })
     }
 }
@@ -102,6 +106,7 @@ impl From<Config> for [u32; 2] {
             Config::ButtonState(val) => [ConfigId::ButtonState.into(), val.into()],
             Config::ButtonMode(val) => [ConfigId::ButtonMode.into(), val.into()],
             Config::RomExtendedEnable(val) => [ConfigId::RomExtendedEnable.into(), val.into()],
+            Config::RomOffset(val) => [ConfigId::RomOffset.into(), val.into()],
         }
     }
 }
@@ -335,6 +340,34 @@ impl From<SaveType> for u32 {
             SaveType::Sram1m => 6,
             SaveType::FlashramFake => 7,
         }
+    }
+}
+
+pub struct RomOffset(pub u32);
+
+impl Display for RomOffset {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.0 == 0 {
+            f.write_str("Disabled")
+        } else {
+            f.write_fmt(format_args!("{} MiB", self.0 / (1024 * 1024)))
+        }
+    }
+}
+
+impl TryFrom<u32> for RomOffset {
+    type Error = Error;
+    fn try_from(value: u32) -> Result<Self, Self::Error> {
+        if (value % (1024 * 1024)) != 0 || value >= (64 * 1024 * 1024) {
+            return Err(Error::new("Invalid ROM offset value"));
+        }
+        Ok(Self(value))
+    }
+}
+
+impl From<RomOffset> for u32 {
+    fn from(value: RomOffset) -> Self {
+        value.0
     }
 }
 

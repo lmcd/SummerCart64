@@ -16,7 +16,8 @@ pub use self::{
     types::{
         AuxMessage, BootMode, ButtonMode, ButtonState, CicSeed, CicStep, DataPacket, DdDiskState,
         DdDriveType, DdMode, DebugPacket, DiagnosticData, DiskPacket, DiskPacketKind,
-        FpgaDebugData, ISViewer, MemoryTestPattern, MemoryTestPatternResult, SaveType,
+        FpgaDebugData, ISViewer, MemoryTestPattern, MemoryTestPatternResult, RomOffset,
+        SaveType,
         SaveWriteback, SdCardInfo, SdCardOpPacket, SdCardResult, SdCardStatus, SpeedTestDirection,
         Switch, TvType,
     },
@@ -60,6 +61,7 @@ pub struct DeviceState {
     pub button_state: ButtonState,
     pub button_mode: ButtonMode,
     pub rom_extended_enable: Switch,
+    pub rom_offset: RomOffset,
     pub led_enable: Switch,
     pub sd_card_status: SdCardStatus,
     pub datetime: NaiveDateTime,
@@ -70,7 +72,7 @@ pub struct DeviceState {
 const SC64_V2_IDENTIFIER: &[u8; 4] = b"SCv2";
 
 const SUPPORTED_MAJOR_VERSION: u16 = 2;
-const SUPPORTED_MINOR_VERSION: u16 = 20;
+const SUPPORTED_MINOR_VERSION: u16 = 21;
 
 const SDRAM_ADDRESS: u32 = 0x0000_0000;
 const SDRAM_LENGTH: usize = 64 * 1024 * 1024;
@@ -369,6 +371,10 @@ impl SC64 {
             return Err(Error::new("ROM length too big"));
         }
 
+        // ROM section must be mapped at the beginning of SDRAM, otherwise uploaded
+        // data would not match what console sees on PI address 0x1000_0000.
+        self.command_config_set(Config::RomOffset(RomOffset(0)))?;
+
         let mut pi_config = vec![0u8; 4];
 
         reader.rewind()?;
@@ -512,6 +518,10 @@ impl SC64 {
         self.command_config_set(Config::BootMode(boot_mode))
     }
 
+    pub fn set_rom_offset(&mut self, rom_offset: RomOffset) -> Result<(), Error> {
+        self.command_config_set(Config::RomOffset(rom_offset))
+    }
+
     pub fn set_save_type(&mut self, save_type: SaveType) -> Result<(), Error> {
         self.command_config_set(Config::SaveType(save_type))
     }
@@ -549,6 +559,7 @@ impl SC64 {
             button_state: get_config!(self, ButtonState)?,
             button_mode: get_config!(self, ButtonMode)?,
             rom_extended_enable: get_config!(self, RomExtendedEnable)?,
+            rom_offset: get_config!(self, RomOffset)?,
             led_enable: get_setting!(self, LedEnable)?,
             sd_card_status: self.get_sd_card_status()?,
             datetime: self.get_datetime()?,

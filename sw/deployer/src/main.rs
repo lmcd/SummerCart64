@@ -313,6 +313,16 @@ enum SetCommands {
 
     /// Disable LED I/O activity blinking
     BlinkOff,
+
+    /// Set ROM section offset inside SDRAM (testing aid, cleared by console NMI reset)
+    RomOffset(RomOffsetArgs),
+}
+
+#[derive(Args)]
+struct RomOffsetArgs {
+    /// Offset in bytes, must be a multiple of 1 MiB and smaller than 64 MiB
+    #[arg(value_parser = |s: &str| maybe_hex::<u32>(s))]
+    offset: u32,
 }
 
 #[derive(Subcommand)]
@@ -1061,6 +1071,7 @@ fn handle_info_command(connection: Connection) -> Result<(), sc64::Error> {
     println!(" ROM write:         {}", state.rom_write_enable);
     println!(" ROM shadow:        {}", state.rom_shadow_enable);
     println!(" ROM extended:      {}", state.rom_extended_enable);
+    println!(" ROM offset:        {}", state.rom_offset);
     println!(" 64DD mode:         {}", state.dd_mode);
     println!(" 64DD SD card mode: {}", state.dd_sd_enable);
     println!(" 64DD drive type:   {}", state.dd_drive_type);
@@ -1116,6 +1127,13 @@ fn handle_set_command(connection: Connection, command: &SetCommands) -> Result<(
         SetCommands::BlinkOff => {
             sc64.set_led_blink(false)?;
             println!("SC64 LED I/O activity blinking set to {}", "disabled".red());
+        }
+
+        SetCommands::RomOffset(args) => {
+            let rom_offset: sc64::RomOffset = args.offset.try_into()?;
+            let description = format!("{}", rom_offset);
+            sc64.set_rom_offset(rom_offset)?;
+            println!("SC64 ROM offset set to {}", description.green());
         }
     }
 

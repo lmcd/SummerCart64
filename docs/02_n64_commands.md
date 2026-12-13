@@ -29,3 +29,4 @@
 | `p` | **FLASH_WAIT_BUSY**   | wait          | ---          | erase_block_size | ---            | Wait until flash ready / get block erase size                |
 | `P` | **FLASH_ERASE_BLOCK** | pi_address    | ---          | ---              | ---            | Start flash block erase                                      |
 | `%` | **DIAGNOSTIC_GET**    | diagnostic_id | ---          | ---              | value          | Get diagnostic data                                          |
+| `B` | **CIC_PARAMS_SET**    | cic_params_0  | cic_params_1 | ---              | ---            | Set CIC emulation parameters (disable/seed/checksum)         |

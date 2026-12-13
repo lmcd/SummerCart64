@@ -241,7 +241,9 @@ module n64_pi (
                 if (n64_pi_dq_in >= 16'h1000 && n64_pi_dq_in < 16'h1400) begin
                     read_port <= PORT_MEM;
                     write_port <= n64_scb.rom_write_enabled ? PORT_MEM : PORT_NONE;
-                    mem_offset <= (-32'h1000_0000);
+                    // Equals (-32'h1000_0000) + (rom_offset << 20) without an adder,
+                    // as 32'hF000_0000 has no bits set below bit 28.
+                    mem_offset <= {4'hF, 2'd0, n64_scb.rom_offset, 20'd0};
                     n64_scb.pi_sdram_active <= 1'b1;
                 end
             end

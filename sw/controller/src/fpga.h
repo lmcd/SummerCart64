@@ -110,6 +110,8 @@ typedef enum {
 #define CFG_SCR_EEPROM_ENABLED          (1 << 9)
 #define CFG_SCR_EEPROM_16K              (1 << 10)
 #define CFG_SCR_ROM_EXTENDED_ENABLED    (1 << 11)
+#define CFG_SCR_ROM_OFFSET_BIT          (12)
+#define CFG_SCR_ROM_OFFSET_MASK         (0x3F << CFG_SCR_ROM_OFFSET_BIT)
 #define CFG_SCR_BUTTON_STATE            (1 << 31)
 
 #define CFG_CMD_BIT                     (0)

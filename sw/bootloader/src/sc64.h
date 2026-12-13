@@ -76,6 +76,7 @@ typedef enum {
     CFG_ID_BUTTON_STATE,
     CFG_ID_BUTTON_MODE,
     CFG_ID_ROM_EXTENDED_ENABLE,
+    CFG_ID_ROM_OFFSET,
 } sc64_cfg_id_t;
 
 typedef enum {
